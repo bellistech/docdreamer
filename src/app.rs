@@ -12,6 +12,8 @@ use docdreamer::document::Document;
 use docdreamer::links;
 use docdreamer::pagination::{Paginator, DEFAULT_LINES_PER_PAGE};
 
+const LAST_PATH_KEY: &str = "last_path";
+
 const WELCOME: &str = "# Doctor Dreamer's Mark Down Reader
 
 A bare-bones, lightweight Markdown reader.
@@ -48,7 +50,7 @@ pub struct DocDreamerApp {
 }
 
 impl DocDreamerApp {
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut app = Self {
             doc: Document::default(),
             pager: Paginator::new("", DEFAULT_LINES_PER_PAGE),
@@ -58,9 +60,17 @@ impl DocDreamerApp {
             error: None,
         };
 
-        match std::env::args().nth(1) {
-            Some(arg) => app.open_path(std::path::PathBuf::from(arg)),
-            None => app.load(Document::from_text(WELCOME)),
+        // Priority: CLI arg > last persisted path > welcome screen.
+        if let Some(arg) = std::env::args().nth(1) {
+            app.open_path(std::path::PathBuf::from(arg));
+        } else if let Some(last) = cc
+            .storage
+            .and_then(|s| s.get_string(LAST_PATH_KEY))
+            .map(std::path::PathBuf::from)
+        {
+            app.open_path(last);
+        } else {
+            app.load(Document::from_text(WELCOME));
         }
         app
     }
@@ -89,6 +99,13 @@ impl DocDreamerApp {
 }
 
 impl eframe::App for DocDreamerApp {
+    // Persist the last opened file path so the next launch reopens it.
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if let Some(path) = &self.doc.path {
+            storage.set_string(LAST_PATH_KEY, path.to_string_lossy().into_owned());
+        }
+    }
+
     // eframe 0.34 renamed the required trait method from `update` to `ui`.
     // The default `update` wraps `ui` inside a CentralPanel; we receive that
     // panel's `Ui` here and lay out sub-panels with `show_inside`.

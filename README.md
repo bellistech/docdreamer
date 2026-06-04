@@ -9,24 +9,32 @@ natively: **no web view, no browser engine.**
 
 ## Controls
 
-| Action             | Shortcut                         |
+| Action             | Shortcut / Gesture               |
 | ------------------ | -------------------------------- |
-| Open file          | ⌘O                               |
+| Open file          | ⌘O or drag-and-drop onto window  |
 | Next page          | → or Page Down                   |
 | Previous page      | ← or Page Up                     |
 | Scroll             | Trackpad / scroll wheel          |
+| Zoom in            | ⌘= (same key as ⌘+)             |
+| Zoom out           | ⌘-                               |
+| Reset zoom         | ⌘0                               |
 | Full screen        | F11 (or the native green button) |
 | Close / Min / Zoom | Native window buttons            |
 
-You can also launch with a file: `docdreamer path/to/notes.md`.
+You can also launch with a file: `docdreamer path/to/notes.md`. The last opened
+file is remembered and reopened on the next launch.
 
 ## Pagination
 
 Doctor Dreamer splits a document into flip-able pages:
 
-1. If the file contains explicit breaks — a line that is exactly `---`, or an
-   ASCII form-feed (`\f`) — it splits there.
-2. Otherwise it paginates by a fixed line budget (40 source lines per page).
+1. YAML front-matter (`---` … `---` at the top) is stripped and never shown as
+   raw key/value content.
+2. If the remaining content contains a *true CommonMark thematic break* — a `---`
+   preceded by a blank line, or an ASCII form-feed (`\f`) — it splits there.
+   A `---` under a paragraph line is a setext heading underline, **not** a split.
+3. Otherwise it paginates by a fixed line budget (40 source lines per page),
+   never breaking inside a fenced code block or pipe table.
 
 Scrolling moves *within* a page; → / ← flip *between* pages.
 
@@ -44,20 +52,22 @@ Requires a stable Rust toolchain (`rustup`), pinned in `rust-toolchain.toml`.
 ## Design
 
 A hard pass at Dieter Rams #10 — *as little design as possible*. The reader does
-seven things (open, close, minimize, maximize, full screen, scroll, page) and
-refuses to grow a feature list.
+a small set of things (open, drag-drop, close, minimize, zoom-window, full screen,
+scroll, page, text-zoom, remember last file) and refuses to grow a feature list.
 
 ## Security
 
-All input is treated as hostile (see `src/document.rs`):
+All input is treated as hostile (see `src/document.rs`, `docs/threat-register.md`):
 
 - File size is capped at 32 MiB (OOM guard).
 - Only regular files are opened (no directories / devices).
 - Invalid UTF-8 is decoded lossily — hostile bytes never panic the renderer.
 - C0 control characters (except `\n` / `\t`) are stripped (NUL / escape-sequence
   smuggling defense).
+- Unicode bidi and directional-format overrides (`U+200E/F`, `U+202A–202E`,
+  `U+2066–2069`) are stripped — blocks Trojan Source / CVE-2021-42574 attacks
+  where right-to-left overrides make a malicious link appear safe.
 - Rendering is native egui — **no HTML, no web view, so no XSS surface.**
-
 - Link-scheme allow-list: only `http`, `https`, and `mailto` are opened by the
   OS — `javascript:`, `file:`, `data:`, and everything else are silently dropped.
 - Remote images cannot load: `egui_commonmark` is built without the `load-images`

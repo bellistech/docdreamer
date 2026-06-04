@@ -177,14 +177,51 @@ fn split_explicit(lines: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// Split by line budget, but never break inside a fenced code block or a pipe
+/// table. When the budget is reached mid-block the flush is deferred until the
+/// block closes or until the next safe boundary (blank line).
 fn split_by_lines(lines: &[&str], lines_per_page: usize) -> Vec<String> {
     if lines.is_empty() {
         return Vec::new();
     }
-    lines
-        .chunks(lines_per_page)
-        .map(|chunk| chunk.join("\n"))
-        .collect()
+
+    let mut pages: Vec<String> = Vec::new();
+    let mut buf: Vec<&str> = Vec::new();
+    let mut in_fence = false;
+    let mut flush_pending = false;
+
+    for line in lines {
+        let trimmed = line.trim_start();
+
+        // Toggle fenced code block state on opening/closing ``` or ~~~.
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+        }
+
+        let in_table = !in_fence && trimmed.starts_with('|');
+
+        // A blank line outside a block is always a safe flush boundary.
+        let safe_boundary = !in_fence && !in_table && trimmed.is_empty();
+
+        buf.push(line);
+
+        let over_budget = buf.len() >= lines_per_page;
+        let can_flush_now = !in_fence && !in_table;
+
+        if (flush_pending && safe_boundary) || (over_budget && can_flush_now) {
+            pages.push(buf.join("\n"));
+            buf.clear();
+            flush_pending = false;
+        } else if over_budget {
+            // Inside a block — defer flush until after the block ends.
+            flush_pending = true;
+        }
+    }
+
+    if !buf.is_empty() {
+        pages.push(buf.join("\n"));
+    }
+    pages
 }
 
 #[cfg(test)]
@@ -287,6 +324,59 @@ mod tests {
         let mut p = Paginator::new("a\n\n---\n\nb", DEFAULT_LINES_PER_PAGE);
         p.goto(999);
         assert_eq!(p.current_index(), p.page_count() - 1);
+    }
+
+    // S2-12: the line-budget split must never cut inside a fenced code block.
+    #[test]
+    fn fenced_code_block_not_split_across_pages() {
+        // Build a document: 38 normal lines, then a fenced code block that would
+        // straddle the 40-line boundary without this fix.
+        let mut src = (0..38).map(|i| format!("line {i}")).collect::<Vec<_>>();
+        src.push("```rust".to_string());
+        src.push("let x = 1;".to_string());
+        src.push("let y = 2;".to_string());
+        src.push("```".to_string());
+        src.push("".to_string());
+        src.push("after block".to_string());
+        let text = src.join("\n");
+
+        let p = Paginator::new(&text, 40);
+        // The code block must land entirely on one page; check no page starts
+        // with the closing ``` without also containing the opening ```.
+        for i in 0..p.page_count() {
+            let mut pg = p.clone();
+            pg.goto(i);
+            let page = pg.current_page();
+            let closes = page
+                .lines()
+                .filter(|l| l.trim_start().starts_with("```"))
+                .count();
+            if closes == 1 && page.contains("let x") {
+                panic!("page {i} has only the closing ``` — code block was split");
+            }
+        }
+    }
+
+    // S2-12: pipe tables must not be split across pages either.
+    #[test]
+    fn pipe_table_not_split_across_pages() {
+        let mut src = (0..39).map(|i| format!("line {i}")).collect::<Vec<_>>();
+        src.push("| Col A | Col B |".to_string());
+        src.push("| ----- | ----- |".to_string());
+        src.push("| cell  | cell  |".to_string());
+        src.push("".to_string());
+        let text = src.join("\n");
+
+        let p = Paginator::new(&text, 40);
+        for i in 0..p.page_count() {
+            let mut pg = p.clone();
+            pg.goto(i);
+            let page = pg.current_page();
+            // If the separator row is on this page, the header must be too.
+            if page.contains("| ----- |") && !page.contains("| Col A |") {
+                panic!("table header and separator split across pages");
+            }
+        }
     }
 
     // Step 45-47: BlackMage DoS cap — 1 000 000 thematic-break lines must not
