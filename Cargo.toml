@@ -39,6 +39,16 @@ rfd = "0.14"
 [dev-dependencies]
 tempfile = "3"
 
+# macOS .app bundle metadata (used by cargo-bundle).
+[package.metadata.bundle]
+name = "Doctor Dreamer's Mark Down Reader"
+identifier = "tech.bellis.docdreamer"
+version = "0.1.0"
+copyright = "© 2026 bellistech"
+category = "public.app-category.productivity"
+short_description = "A bare-bones, lightweight Markdown reader for macOS."
+long_description = "Doctor Dreamer's Mark Down Reader — open, scroll, page through Markdown files. Seven controls, nothing else."
+
 # Lightweight release binary (Rams #10): optimize for size, strip symbols.
 [profile.release]
 opt-level = "z"
