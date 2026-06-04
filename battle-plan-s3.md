@@ -1026,4 +1026,32 @@ EDIT  README.md CHANGELOG.md docs/threat-register.md THIRD_PARTY.json   (Librari
 *8 Phases. 178 Steps. The reader grows a native menu bar — and stays a reader.*
 *Pure Rust from the trackpad to the title bar. No Swift was harmed.*
 
+---
+
+### Verification — 2026-06-04 (S3 COMPLETE)
+
+**All Phases 0–7 executed.** Key results:
+
+| Gate | Result |
+|------|--------|
+| Baseline (Phase 0) | 31 lib + 2 integration tests green, winit 0.30.13 ✓ |
+| muda dep + license (Phase 1) | muda 0.15.3, Apache-2.0 OR MIT ✓ |
+| Scaffold + spike (Phase 1) | `src/menu.rs` compiles, app launches without crash ✓ |
+| Continuous view (Phase 2) | `body_after_frontmatter()` red→green; mode-branched render ✓ |
+| Paged mode + ↑/↓ (Phase 3) | `first()`/`last()` red→green; arrow guards in place ✓ |
+| Pinch-to-zoom (Phase 4) | `clamp_zoom()` + `zoom_delta()` wired; 4 bin-tests pass ✓ |
+| Seven menus (Phase 5) | All IDs wired; `MacMenu::sync()` per-frame ✓ |
+| Integration (Phase 6) | `make check` green; lib-only build (no muda on Linux) ✓; `cargo audit` clean (0 vulns) ✓; release 4.4 MB ✓; `.app` + `.dmg` built ✓ |
+| Docs & ship (Phase 7) | README / CHANGELOG / threat-register updated; v0.3.0 ✓ |
+
+**Final test count:** 34 lib + 4 bin + 2 integration = 40 total (was 33+2).
+
+**Stuck / deferred:** none. All 178 steps executed or superseded by the consolidated implementation.
+
+**Decision log (from "Decisions for Muck"):**
+1. Native bar via muda — shipped. Spike succeeded first attempt.
+2. About in App menu (idiomatic) — shipped.
+3. Continuous default — shipped.
+4. Edit menu thin (Copy + Select All) — shipped.
+
 

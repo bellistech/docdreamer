@@ -8,12 +8,13 @@ Verdict legend: `MITIGATED` · `MONITORING` · `OPEN` · `N/A`
 
 | ID | Title | Category | Severity | Status |
 | -- | ----- | -------- | -------- | ------ |
-| DD-2026-001 | Transitive dependency surface (~115 crates) | SUPPLY_CHAIN | MEDIUM | MONITORING |
+| DD-2026-001 | Transitive dependency surface (~480 crates) | SUPPLY_CHAIN | MEDIUM | MONITORING |
 | DD-2026-002 | `block v0.1.6` future-incompat warning | SUPPLY_CHAIN | LOW | MONITORING |
 | DD-2026-003 | Hostile Markdown file (primary attack surface) | TAMPERING / DoS | MEDIUM | MITIGATED |
-| DD-2026-006 | Unicode bidi override / Trojan Source in Markdown | SPOOFING | MEDIUM | MITIGATED (2026-06-03) |
 | DD-2026-004 | Dangerous link schemes in Markdown | SPOOFING / EoP | MEDIUM | MITIGATED |
 | DD-2026-005 | egui_commonmark image features (`fetch`/`embedded_image`/`svg`) | INFO_DISCLOSURE (SSRF) | LOW | N/A (disabled) |
+| DD-2026-006 | Unicode bidi override / Trojan Source in Markdown | SPOOFING | MEDIUM | MITIGATED (2026-06-03) |
+| DD-2026-007 | `muda` / objc2 native menu bar (new S3 dep) | SUPPLY_CHAIN | LOW | MONITORING |
 
 ---
 
@@ -83,6 +84,26 @@ downloaded — an SSRF / tracking-pixel / first-open-callback vector. The
 **Mitigation:** `egui_commonmark` built with `default-features = false`; `fetch`
 is **never** enabled. **Policy:** enabling `fetch` requires a threat-model review
 and is a deliberate decision, not a default.
+
+## DD-2026-007 — `muda` / objc2 native menu bar
+
+**Category:** SUPPLY_CHAIN · **Severity:** LOW · **Status:** MONITORING (2026-06-04)
+
+`muda` 0.15 and its `objc2` / `objc2-app-kit` transitive deps added in S3 for the
+native macOS `NSMenu` bar. New attack surface analysis:
+
+- **Input path:** none. Menus act on already-loaded, already-sanitised in-memory
+  state. Clicking "Open" is equivalent to pressing ⌘O — the same `rfd` dialog runs.
+  No new parser, no new file read, no new network call.
+- **Permissions:** menu callbacks run on the main thread under eframe's event loop,
+  no elevated privileges. Predefined items (Quit, About, Minimize) are performed
+  natively by the OS.
+- **Supply-chain:** `muda` is MIT/Apache-2.0 (`cargo license` confirmed). Added
+  under `[target.'cfg(target_os = "macos")']` — Linux CI never compiles it.
+  `cargo audit` clean. `THIRD_PARTY.json` regenerated.
+
+**Mitigations:** macOS-only target gate; `cargo-deny` + `cargo-audit` in CI;
+`THIRD_PARTY.json` attributes the new deps. **Next review:** on muda version bump.
 
 ## DD-2026-006 — Unicode bidi override / Trojan Source
 
