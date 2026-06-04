@@ -158,11 +158,20 @@ features. Everyone's aligned that P0 is defects. Vibes: high. v0.1.0 is a real w
       third-party` target added. Satisfies Apache-2.0 §4 + MIT notices.
 
 #### Backlog (P2 — weigh against minimalism)
-- [ ] **S2-10 — Follow macOS system light/dark theme** — *Developer* — **S** (Rams: "honest")
-- [ ] **S2-11 — AccessKit/VoiceOver support** (eframe `accesskit` feature) — *Architect* — **M** (a reader should be screen-reader navigable)
-- [ ] **S2-12 — Block-aware line pagination** (never split inside a fenced code block / table at the 40-line budget) — *Scientist* — **M** (folds into S2-4)
-- [ ] **S2-13 — `CHANGELOG.md`** for v0.1.0 — *Librarian* — **XS**
-- [ ] **S2-14 — Optional: persist window size / last file** (eframe `persistence`) — *Developer* — **S** (only if it doesn't violate KISS)
+- [x] **S2-10 — Follow macOS system light/dark theme** — *DONE (no-op) 2026-06-03*
+      `ThemePreference::System` is egui 0.34's `#[default]`; eframe passes
+      `event_loop.system_theme()` automatically. Zero code needed.
+- [x] **S2-11 — AccessKit/VoiceOver support** — *DONE 2026-06-03*
+      `"accesskit"` added to eframe features in Cargo.toml.
+- [x] **S2-12 — Block-aware line pagination** — *DONE 2026-06-03*
+      `split_by_lines` now tracks fenced code blocks and pipe tables; budget flush
+      deferred until after the closing fence/table boundary.
+      Tests: `fenced_code_block_not_split_across_pages`, `pipe_table_not_split_across_pages`.
+- [x] **S2-13 — `CHANGELOG.md`** — *DONE 2026-06-03*
+      `CHANGELOG.md` created; documents v0.1.0, v0.1.1, and v0.2.0.
+- [x] **S2-14 — Persist last file** — *DONE 2026-06-03*
+      eframe `persistence` + `cc.storage`. CLI arg > persisted path > welcome screen.
+      `App::save()` writes on exit.
 
 #### Protocol Milestones
 - **N/A** — docdreamer is outside the Monad/Sophia/Wotan stack. No wire-format,
