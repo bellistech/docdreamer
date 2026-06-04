@@ -10,6 +10,7 @@ use muda::{
 
 // Custom item ids — matched in the eframe update loop.
 pub const ID_OPEN: &str = "file.open";
+pub const ID_COPY_SOURCE: &str = "edit.copy_source";
 pub const ID_FONT_INC: &str = "format.font.inc";
 pub const ID_FONT_DEC: &str = "format.font.dec";
 pub const ID_FONT_RESET: &str = "format.font.reset";
@@ -78,14 +79,13 @@ pub fn build() -> MacMenu {
         ])
         .expect("file menu append");
 
-    // Edit menu — Copy + Select All (predefined; act on focused selectable text).
+    // Edit menu — "Copy Source" copies the raw Markdown source to the clipboard.
+    // Note: the OS predefined copy: action does not integrate with egui's internal
+    // text-selection system, so we use a custom item. For in-document text selection,
+    // click-drag to select then press Cmd-C (keyboard shortcut, handled by egui).
+    let copy_source = MenuItem::with_id(ID_COPY_SOURCE, "Copy Source", true, None);
     let edit_m = Submenu::new("Edit", true);
-    edit_m
-        .append_items(&[
-            &PredefinedMenuItem::copy(None),
-            &PredefinedMenuItem::select_all(None),
-        ])
-        .expect("edit menu append");
+    edit_m.append(&copy_source).expect("edit menu append");
 
     // Format menu — font-size trio.
     let inc = MenuItem::with_id(

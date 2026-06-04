@@ -20,19 +20,22 @@ A bare-bones, lightweight Markdown reader.
 
 ## Controls
 
-- **\u{2318}O** \u{2014} open a file
-- **Drag & drop** a `.md` file onto the window
-- **View menu** \u{2014} toggle Continuous / Paged view
-- **\u{2192} / Page Down** \u{2014} next page (Paged mode)
-- **\u{2190} / Page Up** \u{2014} previous page (Paged mode)
-- **\u{2191}** \u{2014} first page (Paged mode)
-- **\u{2193}** \u{2014} last page (Paged mode)
-- **\u{2318}+** / **\u{2318}-** \u{2014} zoom in / out
-- **\u{2318}0** \u{2014} reset zoom
-- **Pinch** the trackpad to zoom
-- **F11** \u{2014} toggle full screen
-- Scroll within a page as usual (Continuous: scroll the whole document)
-- Use the native window buttons to close, minimize, and zoom
+| Key / Gesture | Action |
+|---|---|
+| `Cmd-O` or drag & drop | open a file |
+| View menu | toggle Continuous / Paged view |
+| `Right` / `Page Down` | next page (Paged mode) |
+| `Left` / `Page Up` | previous page (Paged mode) |
+| `Up` | first page (Paged mode) |
+| `Down` | last page (Paged mode) |
+| `Cmd-=` / `Cmd--` | zoom in / out |
+| `Cmd-0` | reset zoom |
+| Pinch trackpad | zoom |
+| `F11` | toggle full screen |
+| Window buttons | close / minimize / zoom |
+
+To copy text: click and drag to select, then `Cmd-C`.
+To copy the whole document source: Edit menu > Copy Source.
 
 ---
 
@@ -71,6 +74,31 @@ pub struct DocDreamerApp {
 
 impl DocDreamerApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        // Load San Francisco (SFNS) as a Unicode fallback font so that arrows,
+        // em-dashes, the Command symbol, and other characters outside Ubuntu-Light's
+        // subset render correctly in both the WELCOME screen and user documents.
+        // Fails silently if the font file is absent (e.g. unusual macOS layout);
+        // egui then falls back to its built-in replacement glyph (a small square).
+        #[cfg(target_os = "macos")]
+        if let Ok(data) = std::fs::read("/System/Library/Fonts/SFNS.ttf") {
+            let mut fonts = egui::FontDefinitions::default();
+            fonts
+                .font_data
+                .insert("SFNS".to_owned(), egui::FontData::from_owned(data).into());
+            // Append as last-resort fallback so Ubuntu-Light stays primary.
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .push("SFNS".to_owned());
+            fonts
+                .families
+                .entry(egui::FontFamily::Monospace)
+                .or_default()
+                .push("SFNS".to_owned());
+            cc.egui_ctx.set_fonts(fonts);
+        }
+
         #[cfg(target_os = "macos")]
         let mac_menu = crate::menu::build();
 
@@ -208,6 +236,7 @@ impl eframe::App for DocDreamerApp {
         while let Ok(ev) = muda::MenuEvent::receiver().try_recv() {
             match ev.id().as_ref() {
                 crate::menu::ID_OPEN => want_open = true,
+                crate::menu::ID_COPY_SOURCE => ctx.copy_text(self.doc.source.clone()),
                 crate::menu::ID_FONT_INC => want_zoom_in = true,
                 crate::menu::ID_FONT_DEC => want_zoom_out = true,
                 crate::menu::ID_FONT_RESET => want_zoom_reset = true,
