@@ -1,0 +1,66 @@
+# cargo-deny — supply-chain gate for docdreamer.
+#   install:  cargo install cargo-deny --locked
+#   run:      cargo deny check
+#   docs:     https://embarkstudios.github.io/cargo-deny/
+#
+# Enforced in CI (.github/workflows/ci.yml) on every push/PR AND daily, so a
+# newly-disclosed advisory against a pinned dependency fails the build even
+# with no code change (Sentinel's CVE watch; MoatGhost's living register).
+
+[graph]
+# Only evaluate the targets we actually ship (a macOS GUI app).
+targets = [
+    { triple = "aarch64-apple-darwin" },
+    { triple = "x86_64-apple-darwin" },
+]
+all-features = false
+
+# --- BlackMage / Sentinel: the advisory wall -------------------------------
+[advisories]
+version = 2
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# Vulnerabilities are denied by default in v2. Yanked crates fail too.
+yanked = "deny"
+# Add IDs here ONLY with a written justification + a re-evaluation date.
+ignore = [
+    # "RUSTSEC-YYYY-NNNN", # why it's acceptable; revisit by YYYY-MM-DD
+]
+
+# --- MoatGhost / Barrister: the license gate -------------------------------
+[licenses]
+version = 2
+# Permissive allow-list compatible with docdreamer's own MIT license.
+# Anything NOT listed here FAILS the build — so a transitively-pulled GPL/AGPL
+# dependency is caught before it ever ships.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "BSL-1.0",
+    "CC0-1.0",
+    "OpenSSL",
+]
+confidence-threshold = 0.9
+
+# --- Architect: dependency hygiene -----------------------------------------
+[bans]
+multiple-versions = "warn"      # the egui stack commonly duplicates; warn only
+wildcard-dependencies = "deny"  # no `foo = "*"` — pin everything
+deny = [
+    # { crate = "openssl-sys", reason = "prefer rustls; avoid system OpenSSL" },
+]
+skip = []
+skip-tree = []
+
+# --- Moat: trust only crates.io --------------------------------------------
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

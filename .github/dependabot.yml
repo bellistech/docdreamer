@@ -1,0 +1,18 @@
+version: 2
+updates:
+  # Rust dependencies — security + version PRs, grouped so the egui stack
+  # (which must move in lockstep) lands as a single PR.
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      egui-stack:
+        patterns: ["egui*", "eframe", "epaint", "ecolor", "emath"]
+
+  # Keep the CI actions themselves patched.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

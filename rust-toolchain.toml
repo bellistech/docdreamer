@@ -1,0 +1,7 @@
+[toolchain]
+channel = "stable"
+# rustfmt + clippy ship with the default stable profile; we intentionally do
+# NOT list components here, because that makes rustup re-sync the channel on
+# `cd` and can fail if your global stable carries now-deprecated components
+# (e.g. miri / rustc-codegen-cranelift). Add them once, globally, instead:
+#   rustup component add rustfmt clippy

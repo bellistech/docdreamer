@@ -1,0 +1,44 @@
+# Doctor Dreamer's Mark Down Reader
+[package]
+name = "docdreamer"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.76"
+description = "Doctor Dreamer's Mark Down Reader — a bare-bones, lightweight Markdown reader for macOS."
+authors = ["bellistech <stevie@bellis.tech>"]
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/bellistech/docdreamer"
+keywords = ["markdown", "reader", "viewer", "macos", "egui"]
+categories = ["gui", "text-processing"]
+
+# The library crate holds all GUI-free, unit-testable logic.
+[lib]
+name = "docdreamer"
+path = "src/lib.rs"
+
+# The native binary.
+[[bin]]
+name = "docdreamer"
+path = "src/main.rs"
+
+[dependencies]
+# Pinned to the latest coherent egui stack (June 2026). eframe and egui ALWAYS
+# share a version; egui_commonmark 0.23 targets egui ^0.34. eframe >= 0.28
+# (winit 0.30+, new objc2) is REQUIRED on recent macOS to avoid the winit-0.29
+# NSScreen Objective-C type-encoding panic ("expected 'q', found 'Q'").
+eframe = { version = "0.34", default-features = false, features = ["glow", "default_fonts"] }
+egui = "0.34"
+# default-features = false drops image loading (load-images) -> leaner binary
+# and zero remote-image fetch surface (the `fetch` feature stays off). Text,
+# tables, tasklists, footnotes still render.
+egui_commonmark = { version = "0.23", default-features = false }
+rfd = "0.14"
+
+# Lightweight release binary (Rams #10): optimize for size, strip symbols.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
