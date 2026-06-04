@@ -58,8 +58,10 @@ All input is treated as hostile (see `src/document.rs`):
   smuggling defense).
 - Rendering is native egui — **no HTML, no web view, so no XSS surface.**
 
-Remaining hardening (remote-image fetch disabled, link-scheme allow-list) is
-tracked in `battle-plan.md`, Phase 6.
+- Link-scheme allow-list: only `http`, `https`, and `mailto` are opened by the
+  OS — `javascript:`, `file:`, `data:`, and everything else are silently dropped.
+- Remote images cannot load: `egui_commonmark` is built without the `load-images`
+  or `fetch` features, so `![](https://…)` renders as alt text at most.
 
 ## Layout
 
