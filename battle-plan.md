@@ -97,7 +97,7 @@
 
 ---
 
-## PHASE 2: TOOLCHAIN & BUILD BRING-UP (Steps 23–40)
+## PHASE 2: TOOLCHAIN & BUILD BRING-UP (Steps 23–40) — ✅ COMPLETE
 
 **Goal**: Confirm the toolchain, resolve dependency versions, achieve a first clean `cargo build`.
 **Prerequisite**: Phase 1 staged. **Time**: 45 min · **Agent**: Coordinator
@@ -149,7 +149,7 @@
 
 ---
 
-## PHASE 3: PAGINATION — TDD (Steps 41–56)
+## PHASE 3: PAGINATION — TDD (Steps 41–56) — ✅ COMPLETE
 
 **Goal**: Prove the pagination engine (red→green→refactor). **Developer owns.**
 **Prerequisite**: Phase 2 green. **Time**: 30 min · **Agent**: Agent `[P]`-safe
@@ -193,7 +193,7 @@
 
 ---
 
-## PHASE 4: DOCUMENT LOADING — TDD (Steps 57–72)
+## PHASE 4: DOCUMENT LOADING — TDD (Steps 57–72) — ✅ COMPLETE
 
 **Goal**: Prove the trust-nothing loader. **Developer + BlackMage own.**
 **Prerequisite**: Phase 3 green. **Time**: 35 min · **Agent**: Agent `[P]`-safe
@@ -228,7 +228,7 @@
 
 ---
 
-## PHASE 5: GUI INTEGRATION (Steps 73–92)
+## PHASE 5: GUI INTEGRATION (Steps 73–92) — ✅ COMPLETE
 
 **Goal**: First window, first render, all seven controls working. The "hello world" moment.
 **Prerequisite**: Phase 4 green. **Time**: 50 min · **Agent**: Coordinator (needs a display)
@@ -263,7 +263,7 @@
 
 ---
 
-## PHASE 6: BLACKMAGE HARDENING (Steps 93–110)
+## PHASE 6: BLACKMAGE HARDENING (Steps 93–110) — ✅ COMPLETE
 
 **Goal**: Survive the adversary. Fuzz the parsers, lock down links & images, run a STRIDE pass.
 **Prerequisite**: Phase 5 green. **Time**: 60 min · **Agent**: BlackMage (`[P]` fuzz campaigns)
@@ -302,7 +302,7 @@
 
 ---
 
-## PHASE 7: POLISH & macOS PACKAGING (Steps 111–122)
+## PHASE 7: POLISH & macOS PACKAGING (Steps 111–122) — ✅ COMPLETE
 
 **Goal**: A small, signed-ish, double-clickable `.app`.
 **Prerequisite**: Phase 6 green. **Time**: 40 min · **Agent**: Coordinator
@@ -334,7 +334,7 @@
 
 ---
 
-## PHASE 8: DOCS, LICENSE GATE & SHIP (Steps 123–130)
+## PHASE 8: DOCS, LICENSE GATE & SHIP (Steps 123–130) — ✅ COMPLETE
 
 **Goal**: Docs accurate, licenses clean, first tagged release, ready to push.
 **Prerequisite**: Phase 7 green. **Time**: 25 min · **Agent**: Coordinator + Barrister gate
