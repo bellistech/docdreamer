@@ -70,7 +70,7 @@ impl Document {
     }
 
     /// Build a document directly from a string (welcome page and tests).
-    pub fn from_str(source: &str) -> Self {
+    pub fn from_text(source: &str) -> Self {
         Self {
             path: None,
             source: sanitize(source),
@@ -101,33 +101,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn from_str_keeps_plain_markdown() {
-        let d = Document::from_str("# Hi\n\ntext\twith tab");
+    fn from_text_keeps_plain_markdown() {
+        let d = Document::from_text("# Hi\n\ntext\twith tab");
         assert_eq!(d.source, "# Hi\n\ntext\twith tab");
         assert!(d.path.is_none());
     }
 
     #[test]
     fn sanitize_strips_nul_and_escape() {
-        let d = Document::from_str("a\u{0000}b\u{001B}c");
+        let d = Document::from_text("a\u{0000}b\u{001B}c");
         assert_eq!(d.source, "abc");
     }
 
     #[test]
     fn sanitize_preserves_newline_and_tab() {
-        let d = Document::from_str("line1\nline2\tcol");
+        let d = Document::from_text("line1\nline2\tcol");
         assert_eq!(d.source, "line1\nline2\tcol");
     }
 
     #[test]
     fn carriage_return_is_stripped() {
         // \r is a control char (not \n or \t) -> removed, leaving clean \n lines.
-        let d = Document::from_str("a\r\nb");
+        let d = Document::from_text("a\r\nb");
         assert_eq!(d.source, "a\nb");
     }
 
     #[test]
     fn title_is_untitled_without_path() {
-        assert_eq!(Document::from_str("x").title(), "untitled");
+        assert_eq!(Document::from_text("x").title(), "untitled");
     }
 }

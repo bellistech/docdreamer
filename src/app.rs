@@ -50,7 +50,7 @@ impl DocDreamerApp {
 
         match std::env::args().nth(1) {
             Some(arg) => app.open_path(std::path::PathBuf::from(arg)),
-            None => app.load(Document::from_str(WELCOME)),
+            None => app.load(Document::from_text(WELCOME)),
         }
         app
     }
@@ -79,7 +79,13 @@ impl DocDreamerApp {
 }
 
 impl eframe::App for DocDreamerApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    // eframe 0.34 renamed the required trait method from `update` to `ui`.
+    // The default `update` wraps `ui` inside a CentralPanel; we receive that
+    // panel's `Ui` here and lay out sub-panels with `show_inside`.
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Clone the Arc<Context> so we can use it after handing `ui` to panels.
+        let ctx = ui.ctx().clone();
+
         // --- Collect input intents under a read-only borrow first ---
         let mut want_open = false;
         let mut want_next = false;
@@ -117,7 +123,8 @@ impl eframe::App for DocDreamerApp {
         }
 
         // --- Minimal status line: filename + page position ---
-        egui::TopBottomPanel::top("status").show(ctx, |ui| {
+        // egui 0.34: use show_inside(ui) instead of the deprecated show(ctx).
+        egui::Panel::top("status").show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(self.doc.title());
                 ui.separator();
@@ -130,7 +137,7 @@ impl eframe::App for DocDreamerApp {
         });
 
         // --- Body: scrollable rendered Markdown for the current page ---
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show_inside(ui, |ui| {
             if let Some(err) = &self.error {
                 ui.colored_label(egui::Color32::RED, err);
                 ui.separator();
@@ -138,24 +145,28 @@ impl eframe::App for DocDreamerApp {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    CommonMarkViewer::new().show(
-                        ui,
-                        &mut self.md_cache,
-                        self.pager.current_page(),
-                    );
+                    CommonMarkViewer::new().show(ui, &mut self.md_cache, self.pager.current_page());
                 });
         });
 
         // BlackMage DD-2026-004: neutralize disallowed link schemes before
         // eframe hands the URL to the OS opener. Only http / https / mailto pass;
         // javascript:, file:, data:, schemeless, etc. are dropped (fail closed).
-        let blocked = ctx.output_mut(|o| match &o.open_url {
-            Some(open) if !links::is_allowed(&open.url) => {
-                let url = open.url.clone();
-                o.open_url = None;
-                Some(url)
-            }
-            _ => None,
+        //
+        // egui 0.34: open_url moved from PlatformOutput to OutputCommand::OpenUrl
+        // in the commands Vec. Filter in-place; fail closed on any unknown cmd shape.
+        let blocked = ctx.output_mut(|o| {
+            let mut blocked_url: Option<String> = None;
+            o.commands.retain(|cmd| {
+                if let egui::OutputCommand::OpenUrl(open) = cmd {
+                    if !links::is_allowed(&open.url) {
+                        blocked_url = Some(open.url.clone());
+                        return false; // drop the command
+                    }
+                }
+                true
+            });
+            blocked_url
         });
         if let Some(url) = blocked {
             self.error = Some(format!("Blocked link (scheme not allowed): {url}"));

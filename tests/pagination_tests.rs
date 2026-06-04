@@ -6,14 +6,14 @@ use docdreamer::pagination::{Paginator, DEFAULT_LINES_PER_PAGE};
 
 #[test]
 fn welcome_like_document_paginates_on_thematic_break() {
-    let doc = Document::from_str("intro\n\n---\n\nbody");
+    let doc = Document::from_text("intro\n\n---\n\nbody");
     let pager = Paginator::new(&doc.source, DEFAULT_LINES_PER_PAGE);
     assert_eq!(pager.page_count(), 2);
 }
 
 #[test]
 fn navigation_round_trip() {
-    let doc = Document::from_str("p1\n---\np2\n---\np3");
+    let doc = Document::from_text("p1\n---\np2\n---\np3");
     let mut pager = Paginator::new(&doc.source, DEFAULT_LINES_PER_PAGE);
     assert_eq!(pager.page_count(), 3);
     assert!(pager.next());

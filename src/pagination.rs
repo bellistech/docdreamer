@@ -50,6 +50,7 @@ impl Paginator {
     }
 
     /// Advance one page. Returns `true` if the index actually moved.
+    #[allow(clippy::should_implement_trait)] // `next`/`prev` are the natural pager names
     pub fn next(&mut self) -> bool {
         if self.current + 1 < self.pages.len() {
             self.current += 1;
@@ -155,7 +156,10 @@ mod tests {
 
     #[test]
     fn line_budget_splits_into_expected_pages() {
-        let src = (0..100).map(|i| i.to_string()).collect::<Vec<_>>().join("\n");
+        let src = (0..100)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
         let p = Paginator::new(&src, 40);
         assert_eq!(p.page_count(), 3); // 40 + 40 + 20
     }
