@@ -13,7 +13,8 @@ fn welcome_like_document_paginates_on_thematic_break() {
 
 #[test]
 fn navigation_round_trip() {
-    let doc = Document::from_text("p1\n---\np2\n---\np3");
+    // Use true thematic breaks (blank line above ---) per CommonMark.
+    let doc = Document::from_text("p1\n\n---\n\np2\n\n---\n\np3");
     let mut pager = Paginator::new(&doc.source, DEFAULT_LINES_PER_PAGE);
     assert_eq!(pager.page_count(), 3);
     assert!(pager.next());

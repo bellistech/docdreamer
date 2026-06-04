@@ -1,9 +1,14 @@
 //! Pagination — split a Markdown source into discrete, flip-able pages.
 //!
 //! Strategy (deterministic and documented — Rams #6, "honest"):
-//!   1. If the document contains explicit page breaks — a line that is exactly
-//!      `---` (a Markdown thematic break) or an ASCII form-feed `\x0C` — split there.
-//!   2. Otherwise fall back to a fixed *line budget* per page.
+//!   1. Strip YAML front-matter (opening `---` … closing `---`) so raw YAML is
+//!      never exposed to the reader.
+//!   2. If the remaining content contains explicit page breaks — a *true*
+//!      CommonMark thematic break (`---` preceded by a blank line or the start
+//!      of content) or an ASCII form-feed `\x0C` — split there.
+//!   3. A `---` that immediately follows a non-blank line is a **setext H2
+//!      underline**, not a thematic break, and is left in the content untouched.
+//!   4. Otherwise fall back to a fixed *line budget* per page.
 //!
 //! `next`/`prev` flip the current page index; scrolling handles overflow *within*
 //! a page. No height measurement, no surprises.
@@ -77,42 +82,89 @@ impl Paginator {
 }
 
 fn paginate(source: &str, lines_per_page: usize) -> Vec<String> {
-    let pages = if has_explicit_breaks(source) {
-        split_explicit(source)
+    let all_lines: Vec<&str> = source.lines().collect();
+
+    // Skip YAML front-matter so raw key:value is never shown to the reader.
+    let start = frontmatter_end(&all_lines);
+    let lines = &all_lines[start..];
+
+    let pages = if has_form_feed(source) || has_true_thematic_break(lines) {
+        split_explicit(lines)
     } else {
-        split_by_lines(source, lines_per_page)
+        split_by_lines(lines, lines_per_page)
     };
 
+    // Cap, then guarantee at least one (possibly empty) page.
     let mut pages: Vec<String> = pages.into_iter().take(MAX_PAGES).collect();
     if pages.is_empty() {
-        pages.push(String::new()); // always at least one (possibly empty) page
+        pages.push(String::new());
     }
     pages
 }
 
-fn has_explicit_breaks(source: &str) -> bool {
-    source.contains('\u{000C}') || source.lines().any(|l| l.trim_end() == "---")
+/// Index of the first content line after a YAML front-matter block, or 0.
+///
+/// Front-matter: first line is exactly `---`; a subsequent `---` closes it.
+fn frontmatter_end(lines: &[&str]) -> usize {
+    if lines.first().is_some_and(|l| l.trim_end() == "---") {
+        for (i, line) in lines.iter().enumerate().skip(1) {
+            if line.trim_end() == "---" {
+                return i + 1;
+            }
+        }
+    }
+    0
 }
 
-fn split_explicit(source: &str) -> Vec<String> {
+fn has_form_feed(source: &str) -> bool {
+    source.contains('\u{000C}')
+}
+
+/// True if `lines` (already past any front-matter) contains a thematic break:
+/// a `---` line preceded by a blank line (or appearing at the very start of
+/// content). A `---` that immediately follows a non-blank line is a setext H2
+/// underline and is **not** a page break.
+fn has_true_thematic_break(lines: &[&str]) -> bool {
+    let mut prev_blank = true; // beginning of content counts as "blank"
+    for line in lines {
+        if line.trim_end() == "---" && prev_blank {
+            return true;
+        }
+        prev_blank = line.trim().is_empty();
+    }
+    false
+}
+
+/// Split on form-feeds and true thematic breaks. Phantom blank pages
+/// (all-whitespace content) are dropped; the caller guarantees at least one
+/// page exists.
+fn split_explicit(lines: &[&str]) -> Vec<String> {
     let mut pages: Vec<String> = Vec::new();
     let mut buf: Vec<&str> = Vec::new();
+    let mut prev_blank = true;
 
-    for line in source.split('\n') {
+    for line in lines {
         if line.contains('\u{000C}') {
-            for (i, seg) in line.split('\u{000C}').enumerate() {
+            // Form-feed may appear mid-line; split there.
+            let segs: Vec<&str> = line.split('\u{000C}').collect();
+            for (i, seg) in segs.iter().enumerate() {
                 if i > 0 {
                     pages.push(buf.join("\n"));
                     buf.clear();
+                    prev_blank = true;
                 }
                 if !seg.is_empty() {
                     buf.push(seg);
+                    prev_blank = false;
                 }
             }
-        } else if line.trim_end() == "---" {
+        } else if line.trim_end() == "---" && prev_blank {
+            // True thematic break — flush current page.
             pages.push(buf.join("\n"));
             buf.clear();
+            prev_blank = true;
         } else {
+            prev_blank = line.trim().is_empty();
             buf.push(line);
         }
     }
@@ -121,18 +173,55 @@ fn split_explicit(source: &str) -> Vec<String> {
     pages
         .into_iter()
         .map(|p| p.trim_matches('\n').to_string())
+        .filter(|p| !p.trim().is_empty())
         .collect()
 }
 
-fn split_by_lines(source: &str, lines_per_page: usize) -> Vec<String> {
-    let lines: Vec<&str> = source.lines().collect();
+/// Split by line budget, but never break inside a fenced code block or a pipe
+/// table. When the budget is reached mid-block the flush is deferred until the
+/// block closes or until the next safe boundary (blank line).
+fn split_by_lines(lines: &[&str], lines_per_page: usize) -> Vec<String> {
     if lines.is_empty() {
         return Vec::new();
     }
-    lines
-        .chunks(lines_per_page)
-        .map(|chunk| chunk.join("\n"))
-        .collect()
+
+    let mut pages: Vec<String> = Vec::new();
+    let mut buf: Vec<&str> = Vec::new();
+    let mut in_fence = false;
+    let mut flush_pending = false;
+
+    for line in lines {
+        let trimmed = line.trim_start();
+
+        // Toggle fenced code block state on opening/closing ``` or ~~~.
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+        }
+
+        let in_table = !in_fence && trimmed.starts_with('|');
+
+        // A blank line outside a block is always a safe flush boundary.
+        let safe_boundary = !in_fence && !in_table && trimmed.is_empty();
+
+        buf.push(line);
+
+        let over_budget = buf.len() >= lines_per_page;
+        let can_flush_now = !in_fence && !in_table;
+
+        if (flush_pending && safe_boundary) || (over_budget && can_flush_now) {
+            pages.push(buf.join("\n"));
+            buf.clear();
+            flush_pending = false;
+        } else if over_budget {
+            // Inside a block — defer flush until after the block ends.
+            flush_pending = true;
+        }
+    }
+
+    if !buf.is_empty() {
+        pages.push(buf.join("\n"));
+    }
+    pages
 }
 
 #[cfg(test)]
@@ -164,11 +253,51 @@ mod tests {
         assert_eq!(p.page_count(), 3); // 40 + 40 + 20
     }
 
+    // A true CommonMark thematic break: blank line above the `---`.
     #[test]
     fn thematic_break_splits_pages() {
-        let p = Paginator::new("one\n---\ntwo\n---\nthree", DEFAULT_LINES_PER_PAGE);
+        let p = Paginator::new("one\n\n---\n\ntwo\n\n---\n\nthree", DEFAULT_LINES_PER_PAGE);
         assert_eq!(p.page_count(), 3);
         assert_eq!(p.current_page(), "one");
+    }
+
+    // S2-4: a `---` immediately below a non-blank line is a setext H2 underline,
+    // not a page break — the whole document must stay on one page.
+    #[test]
+    fn setext_heading_does_not_split_pages() {
+        let p = Paginator::new("My Heading\n---\nbody", DEFAULT_LINES_PER_PAGE);
+        assert_eq!(
+            p.page_count(),
+            1,
+            "setext H2 must not be treated as a page break"
+        );
+        assert!(p.current_page().contains("My Heading"));
+        assert!(p.current_page().contains("---"));
+        assert!(p.current_page().contains("body"));
+    }
+
+    // S2-4: YAML front-matter (opening `---` … closing `---`) is stripped;
+    // the reader shows only the body, not raw YAML key/value lines.
+    #[test]
+    fn yaml_frontmatter_is_hidden() {
+        let src = "---\ntitle: Test\nauthor: Muck\n---\n# Body\n\nhello";
+        let p = Paginator::new(src, DEFAULT_LINES_PER_PAGE);
+        assert_eq!(p.page_count(), 1, "front-matter + body should be one page");
+        assert!(p.current_page().contains("# Body"));
+        assert!(p.current_page().contains("hello"));
+        assert!(
+            !p.current_page().contains("title:"),
+            "raw YAML must not appear"
+        );
+    }
+
+    // S2-4: a trailing `---` (thematic break with nothing after it) must not
+    // produce a phantom blank page.
+    #[test]
+    fn trailing_thematic_break_no_phantom_page() {
+        let p = Paginator::new("page one\n\n---", DEFAULT_LINES_PER_PAGE);
+        assert_eq!(p.page_count(), 1);
+        assert!(p.current_page().contains("page one"));
     }
 
     #[test]
@@ -179,7 +308,8 @@ mod tests {
 
     #[test]
     fn next_and_prev_respect_bounds() {
-        let mut p = Paginator::new("a\n---\nb", DEFAULT_LINES_PER_PAGE);
+        // Use a proper thematic break (blank line above the `---`).
+        let mut p = Paginator::new("a\n\n---\n\nb", DEFAULT_LINES_PER_PAGE);
         assert_eq!(p.current_index(), 0);
         assert!(!p.prev()); // already at first
         assert!(p.next());
@@ -191,15 +321,71 @@ mod tests {
 
     #[test]
     fn goto_clamps_into_range() {
-        let mut p = Paginator::new("a\n---\nb", DEFAULT_LINES_PER_PAGE);
+        let mut p = Paginator::new("a\n\n---\n\nb", DEFAULT_LINES_PER_PAGE);
         p.goto(999);
         assert_eq!(p.current_index(), p.page_count() - 1);
+    }
+
+    // S2-12: the line-budget split must never cut inside a fenced code block.
+    #[test]
+    fn fenced_code_block_not_split_across_pages() {
+        // Build a document: 38 normal lines, then a fenced code block that would
+        // straddle the 40-line boundary without this fix.
+        let mut src = (0..38).map(|i| format!("line {i}")).collect::<Vec<_>>();
+        src.push("```rust".to_string());
+        src.push("let x = 1;".to_string());
+        src.push("let y = 2;".to_string());
+        src.push("```".to_string());
+        src.push("".to_string());
+        src.push("after block".to_string());
+        let text = src.join("\n");
+
+        let p = Paginator::new(&text, 40);
+        // The code block must land entirely on one page; check no page starts
+        // with the closing ``` without also containing the opening ```.
+        for i in 0..p.page_count() {
+            let mut pg = p.clone();
+            pg.goto(i);
+            let page = pg.current_page();
+            let closes = page
+                .lines()
+                .filter(|l| l.trim_start().starts_with("```"))
+                .count();
+            if closes == 1 && page.contains("let x") {
+                panic!("page {i} has only the closing ``` — code block was split");
+            }
+        }
+    }
+
+    // S2-12: pipe tables must not be split across pages either.
+    #[test]
+    fn pipe_table_not_split_across_pages() {
+        let mut src = (0..39).map(|i| format!("line {i}")).collect::<Vec<_>>();
+        src.push("| Col A | Col B |".to_string());
+        src.push("| ----- | ----- |".to_string());
+        src.push("| cell  | cell  |".to_string());
+        src.push("".to_string());
+        let text = src.join("\n");
+
+        let p = Paginator::new(&text, 40);
+        for i in 0..p.page_count() {
+            let mut pg = p.clone();
+            pg.goto(i);
+            let page = pg.current_page();
+            // If the separator row is on this page, the header must be too.
+            if page.contains("| ----- |") && !page.contains("| Col A |") {
+                panic!("table header and separator split across pages");
+            }
+        }
     }
 
     // Step 45-47: BlackMage DoS cap — 1 000 000 thematic-break lines must not
     // explode memory; page count is bounded by MAX_PAGES.
     #[test]
     fn pathological_breaks_are_capped() {
+        // Consecutive `---` lines: each sees prev_blank=true (after flush) so
+        // all are true thematic breaks — but the empty pages are filtered and
+        // the take(MAX_PAGES) cap applies before the filter.
         let src = "---\n".repeat(1_000_000);
         let p = Paginator::new(&src, DEFAULT_LINES_PER_PAGE);
         assert!(p.page_count() <= MAX_PAGES);

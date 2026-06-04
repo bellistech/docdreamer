@@ -1,7 +1,7 @@
 # Doctor Dreamer's Mark Down Reader
 [package]
 name = "docdreamer"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.76"
 description = "Doctor Dreamer's Mark Down Reader — a bare-bones, lightweight Markdown reader for macOS."
@@ -27,7 +27,7 @@ path = "src/main.rs"
 # share a version; egui_commonmark 0.23 targets egui ^0.34. eframe >= 0.28
 # (winit 0.30+, new objc2) is REQUIRED on recent macOS to avoid the winit-0.29
 # NSScreen Objective-C type-encoding panic ("expected 'q', found 'Q'").
-eframe = { version = "0.34", default-features = false, features = ["glow", "default_fonts"] }
+eframe = { version = "0.34", default-features = false, features = ["glow", "default_fonts", "accesskit", "persistence"] }
 egui = "0.34"
 # default-features = false drops image loading (load-images) -> leaner binary
 # and zero remote-image fetch surface (the `fetch` feature stays off). Text,
@@ -43,11 +43,19 @@ tempfile = "3"
 [package.metadata.bundle]
 name = "Doctor Dreamer's Mark Down Reader"
 identifier = "tech.bellis.docdreamer"
-version = "0.1.0"
+version = "0.2.0"
 copyright = "© 2026 bellistech"
 category = "public.app-category.productivity"
 short_description = "A bare-bones, lightweight Markdown reader for macOS."
-long_description = "Doctor Dreamer's Mark Down Reader — open, scroll, page through Markdown files. Seven controls, nothing else."
+long_description = "Doctor Dreamer's Mark Down Reader — open, scroll, page through Markdown files. Nine controls, nothing else."
+
+# Register as a macOS .md / .markdown handler so Finder's "Open With" lists us
+# and double-click works when docdreamer is set as the default handler.
+# File delivery arrives via winit's dropped-files path (handled in app.rs).
+[[package.metadata.bundle.document_types]]
+name = "Markdown Document"
+extensions = ["md", "markdown", "mdown", "mkd"]
+role = "Viewer"
 
 # Lightweight release binary (Rams #10): optimize for size, strip symbols.
 [profile.release]

@@ -11,6 +11,7 @@ Verdict legend: `MITIGATED` · `MONITORING` · `OPEN` · `N/A`
 | DD-2026-001 | Transitive dependency surface (~115 crates) | SUPPLY_CHAIN | MEDIUM | MONITORING |
 | DD-2026-002 | `block v0.1.6` future-incompat warning | SUPPLY_CHAIN | LOW | MONITORING |
 | DD-2026-003 | Hostile Markdown file (primary attack surface) | TAMPERING / DoS | MEDIUM | MITIGATED |
+| DD-2026-006 | Unicode bidi override / Trojan Source in Markdown | SPOOFING | MEDIUM | MITIGATED (2026-06-03) |
 | DD-2026-004 | Dangerous link schemes in Markdown | SPOOFING / EoP | MEDIUM | MITIGATED |
 | DD-2026-005 | egui_commonmark image features (`fetch`/`embedded_image`/`svg`) | INFO_DISCLOSURE (SSRF) | LOW | N/A (disabled) |
 
@@ -51,9 +52,11 @@ panic via malformed bytes, DoS via pathological structure, control-char
 smuggling.
 
 **Mitigations (in code):** 32 MiB size cap, regular-file-only check, UTF-8
-lossy decode, C0 control-char strip (`document.rs`); `MAX_PAGES` cap
-(`pagination.rs`); native egui rendering — no HTML/web view, so no XSS.
-**Verify:** unit tests + planned `cargo fuzz` targets (`battle-plan.md` Phase 6).
+lossy decode, C0 control-char strip + bidi/format override strip (`document.rs`);
+`MAX_PAGES` cap (`pagination.rs`); native egui rendering — no HTML/web view,
+so no XSS.
+**Verify:** unit tests + `cargo fuzz` targets (`fuzz_document`, `fuzz_paginate`)
+which **exist** in `fuzz/fuzz_targets/` and are wired into CI.
 
 ## DD-2026-004 — Dangerous link schemes
 
@@ -80,3 +83,18 @@ downloaded — an SSRF / tracking-pixel / first-open-callback vector. The
 **Mitigation:** `egui_commonmark` built with `default-features = false`; `fetch`
 is **never** enabled. **Policy:** enabling `fetch` requires a threat-model review
 and is a deliberate decision, not a default.
+
+## DD-2026-006 — Unicode bidi override / Trojan Source
+
+**Category:** SPOOFING · **Severity:** MEDIUM · **Status:** MITIGATED (2026-06-03)
+
+Unicode bidi-control codepoints (`U+202A–202E`, `U+2066–2069`, `U+200E/200F`)
+are classified as `Cf` (format), not `Cc` (control), so Rust's
+`char::is_control()` returns false for them. An attacker-supplied `.md` file
+could embed `U+202E` (RIGHT-TO-LEFT OVERRIDE) to make `safe.com` render while
+the actual link target is reversed — the "Trojan Source" attack (CVE-2021-42574).
+
+**Mitigation (shipped S2-1):** `is_bidi_control()` in `document.rs` strips the
+full Trojan-Source set before any rendering. `sanitize()` now rejects both `Cc`
+controls and `Cf` bidi overrides.
+**Verify:** `cargo test document::tests::bidi_overrides_are_stripped`.
