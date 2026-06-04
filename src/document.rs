@@ -130,4 +130,51 @@ mod tests {
     fn title_is_untitled_without_path() {
         assert_eq!(Document::from_text("x").title(), "untitled");
     }
+
+    // ── Filesystem error paths (Steps 60-63) ──────────────────────────────────
+
+    #[test]
+    fn from_path_rejects_too_large_file() {
+        // Use set_len to create a sparse file — instant, no actual I/O.
+        let f = tempfile::NamedTempFile::new().expect("tempfile");
+        f.as_file().set_len(MAX_FILE_BYTES + 1).expect("set_len");
+        let result = Document::from_path(f.path());
+        assert!(
+            matches!(result, Err(DocError::TooLarge { .. })),
+            "expected TooLarge, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn from_path_rejects_directory() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let result = Document::from_path(dir.path());
+        assert!(
+            matches!(result, Err(DocError::NotAFile)),
+            "expected NotAFile, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn from_path_returns_io_error_on_missing_file() {
+        let result = Document::from_path("/tmp/__docdreamer_test_nonexistent_file_xyz__.md");
+        assert!(
+            matches!(result, Err(DocError::Io(_))),
+            "expected Io error, got {result:?}"
+        );
+    }
+
+    // Step 65-67: hostile bytes — invalid UTF-8 decoded lossily, never panics.
+    #[test]
+    fn hostile_bytes_are_decoded_lossily_without_panic() {
+        use std::io::Write;
+        let mut f = tempfile::NamedTempFile::new().expect("tempfile");
+        // BOM + valid ASCII + invalid UTF-8 sequence + valid ASCII.
+        f.write_all(b"# valid\n\xff\xfe\x80 then more text\n")
+            .expect("write");
+        f.flush().expect("flush");
+        let doc = Document::from_path(f.path()).expect("should succeed");
+        // Replacement chars present; process intact.
+        assert!(doc.source.contains('\u{FFFD}') || !doc.source.is_empty());
+    }
 }

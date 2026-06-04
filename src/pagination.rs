@@ -195,4 +195,23 @@ mod tests {
         p.goto(999);
         assert_eq!(p.current_index(), p.page_count() - 1);
     }
+
+    // Step 45-47: BlackMage DoS cap — 1 000 000 thematic-break lines must not
+    // explode memory; page count is bounded by MAX_PAGES.
+    #[test]
+    fn pathological_breaks_are_capped() {
+        let src = "---\n".repeat(1_000_000);
+        let p = Paginator::new(&src, DEFAULT_LINES_PER_PAGE);
+        assert!(p.page_count() <= MAX_PAGES);
+    }
+
+    // Step 49-51: Unicode — multi-byte chars must not panic or corrupt.
+    // We operate on &str / lines(), never raw byte indices.
+    #[test]
+    fn unicode_multibyte_does_not_panic_or_corrupt() {
+        let src = "# 日本語\n\nÄrger mit Ümlauten 🦀\n\n---\n\nPage deux: café naïve résumé";
+        let p = Paginator::new(src, DEFAULT_LINES_PER_PAGE);
+        assert_eq!(p.page_count(), 2);
+        assert!(p.current_page().contains('🦀'));
+    }
 }

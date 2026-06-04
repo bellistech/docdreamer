@@ -35,6 +35,10 @@ egui = "0.34"
 egui_commonmark = { version = "0.23", default-features = false }
 rfd = "0.14"
 
+# Test helpers — only compiled for `cfg(test)` / integration tests.
+[dev-dependencies]
+tempfile = "3"
+
 # Lightweight release binary (Rams #10): optimize for size, strip symbols.
 [profile.release]
 opt-level = "z"
