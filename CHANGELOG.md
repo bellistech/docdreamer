@@ -10,7 +10,51 @@ may include breaking pagination behaviour changes if CommonMark correctness requ
 
 ## [Unreleased]
 
-## [0.2.0] — in progress
+## [0.3.0] — 2026-06-04
+
+### Added
+- **Native macOS menu bar** — App / File / Edit / Format / View / Window / Help
+  via [`muda`](https://github.com/tauri-apps/muda) 0.15 (pure Rust, objc2 under
+  the hood). The menu bar lives at the top of the screen, not inside the window
+  (zero window-chrome cost). Predefined items (About, Quit, Copy, Minimize, …)
+  are handled natively; custom items merge into the existing intent-bool pipeline
+  so a menu click and its key-equivalent collapse to one action per frame (S3).
+- **Continuous (default) view** — the entire front-matter-stripped document now
+  renders in one `ScrollArea` with a visible scrollbar. YAML front-matter is
+  still hidden; thematic breaks render as `<hr>` rules, not page splits (S3).
+- **Opt-in Paged view** — toggle via View ▸ Continuous / View ▸ Paged. In Paged
+  mode the document is split as before. The View menu check-marks reflect the
+  active mode each frame (S3).
+- **↑ first page / ↓ last page** (Paged mode only) — arrow keys jump to the
+  first and last pages; View ▸ Go to First/Last Page expose the same actions
+  with ⌘↑ / ⌘↓ accelerators. In Continuous mode, ↑/↓ scroll natively (S3).
+- **Trackpad pinch-to-zoom** — winit 0.30's macOS magnify gesture maps to
+  `InputState::zoom_delta()`; no Swift, no Objective-C. Shares the same 0.5–4.0×
+  clamp and `set_zoom_factor` path as ⌘= / ⌘- / ⌘0 (S3).
+- `Paginator::first()` / `Paginator::last()` — thin helpers over the existing
+  index; TDD red→green, tested alongside the existing `goto` suite (S3).
+- `body_after_frontmatter()` in `pagination.rs` — reuses `frontmatter_end()`;
+  Continuous and Paged share one front-matter rule (S3).
+- Format menu (`⌘=` / `⌘-` / `⌘0`) and Help menu (loads the WELCOME / controls
+  page) complete the seven-menu bar (S3).
+
+### Changed
+- **Default view is now Continuous** (was always-paged in v0.2.0). Paged mode
+  remains one menu click away (S3).
+- Status line shows "Continuous" in Continuous mode; "Page N/M" in Paged mode (S3).
+- WELCOME / controls page updated: view toggle, ↑/↓ jumps, pinch-to-zoom (S3).
+
+### Security
+- `muda` / objc2 deps are macOS-only (`[target.'cfg(target_os = "macos")']`);
+  the Linux library build never pulls them. No new untrusted-input path: menus
+  act on already-loaded, already-sanitised state. `cargo audit` clean (S3).
+- `THIRD_PARTY.json` regenerated to include muda + its objc2 transitive deps (S3).
+
+### Release metrics
+- Binary: 4.4 MB (same size class as v0.2.0)
+- Tests: 34 lib + 4 bin + 2 integration = 40 total (was 33 lib + 2 integration)
+
+## [0.2.0] — 2026-06-03
 
 ### Added
 - **Drag-and-drop** to open: drop a `.md` file onto the window (S2-3).

@@ -10,7 +10,7 @@ use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 
 use docdreamer::document::Document;
 use docdreamer::links;
-use docdreamer::pagination::{Paginator, DEFAULT_LINES_PER_PAGE};
+use docdreamer::pagination::{body_after_frontmatter, Paginator, DEFAULT_LINES_PER_PAGE};
 
 const LAST_PATH_KEY: &str = "last_path";
 
@@ -22,12 +22,16 @@ A bare-bones, lightweight Markdown reader.
 
 - **\u{2318}O** \u{2014} open a file
 - **Drag & drop** a `.md` file onto the window
-- **\u{2192} / Page Down** \u{2014} next page
-- **\u{2190} / Page Up** \u{2014} previous page
+- **View menu** \u{2014} toggle Continuous / Paged view
+- **\u{2192} / Page Down** \u{2014} next page (Paged mode)
+- **\u{2190} / Page Up** \u{2014} previous page (Paged mode)
+- **\u{2191}** \u{2014} first page (Paged mode)
+- **\u{2193}** \u{2014} last page (Paged mode)
 - **\u{2318}+** / **\u{2318}-** \u{2014} zoom in / out
 - **\u{2318}0** \u{2014} reset zoom
+- **Pinch** the trackpad to zoom
 - **F11** \u{2014} toggle full screen
-- Scroll within a page as usual
+- Scroll within a page as usual (Continuous: scroll the whole document)
 - Use the native window buttons to close, minimize, and zoom
 
 ---
@@ -40,6 +44,19 @@ const ZOOM_STEP: f32 = 1.1;
 const ZOOM_MIN: f32 = 0.5;
 const ZOOM_MAX: f32 = 4.0;
 
+/// Clamp a proposed zoom factor into the supported range.
+fn clamp_zoom(z: f32) -> f32 {
+    z.clamp(ZOOM_MIN, ZOOM_MAX)
+}
+
+/// Whether to show the whole document in one scroll area or page-by-page.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ViewMode {
+    #[default]
+    Continuous,
+    Paged,
+}
+
 pub struct DocDreamerApp {
     doc: Document,
     pager: Paginator,
@@ -47,10 +64,16 @@ pub struct DocDreamerApp {
     fullscreen: bool,
     zoom: f32,
     error: Option<String>,
+    view_mode: ViewMode,
+    #[cfg(target_os = "macos")]
+    mac_menu: crate::menu::MacMenu,
 }
 
 impl DocDreamerApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        #[cfg(target_os = "macos")]
+        let mac_menu = crate::menu::build();
+
         let mut app = Self {
             doc: Document::default(),
             pager: Paginator::new("", DEFAULT_LINES_PER_PAGE),
@@ -58,6 +81,9 @@ impl DocDreamerApp {
             fullscreen: false,
             zoom: 1.0,
             error: None,
+            view_mode: ViewMode::Continuous,
+            #[cfg(target_os = "macos")]
+            mac_menu,
         };
 
         // Priority: CLI arg > last persisted path > welcome screen.
@@ -96,6 +122,14 @@ impl DocDreamerApp {
             self.open_path(path);
         }
     }
+
+    fn set_paged(&mut self, paged: bool) {
+        self.view_mode = if paged {
+            ViewMode::Paged
+        } else {
+            ViewMode::Continuous
+        };
+    }
 }
 
 impl eframe::App for DocDreamerApp {
@@ -121,17 +155,33 @@ impl eframe::App for DocDreamerApp {
         let mut want_zoom_in = false;
         let mut want_zoom_out = false;
         let mut want_zoom_reset = false;
+        let mut want_first = false;
+        let mut want_last = false;
         let mut dropped_path: Option<std::path::PathBuf> = None;
+        let mut pinch = 1.0_f32;
+
+        // Read view mode before the closure to avoid capturing &self.
+        let paged = self.view_mode == ViewMode::Paged;
 
         ctx.input(|i| {
             if i.modifiers.command && i.key_pressed(egui::Key::O) {
                 want_open = true;
             }
-            if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::PageDown) {
-                want_next = true;
-            }
-            if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::PageUp) {
-                want_prev = true;
+            // ←/→ and PageUp/PageDown step pages — Paged mode only.
+            if paged {
+                if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::PageDown) {
+                    want_next = true;
+                }
+                if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::PageUp) {
+                    want_prev = true;
+                }
+                // ↑ → first page, ↓ → last page (Paged only; in Continuous they scroll).
+                if i.key_pressed(egui::Key::ArrowUp) {
+                    want_first = true;
+                }
+                if i.key_pressed(egui::Key::ArrowDown) {
+                    want_last = true;
+                }
             }
             if i.key_pressed(egui::Key::F11) {
                 want_fullscreen = true;
@@ -146,9 +196,31 @@ impl eframe::App for DocDreamerApp {
             if i.modifiers.command && i.key_pressed(egui::Key::Num0) {
                 want_zoom_reset = true;
             }
+            // Trackpad pinch-to-zoom: winit 0.30 delivers the macOS magnify gesture
+            // and egui-winit 0.34 maps it to Event::Zoom → InputState::zoom_delta().
+            pinch = i.zoom_delta();
             // Drag-and-drop: take the first dropped file path, if any.
             dropped_path = i.raw.dropped_files.first().and_then(|f| f.path.clone());
         });
+
+        // Poll native menu events (macOS only) — merge into the same intent bools.
+        #[cfg(target_os = "macos")]
+        while let Ok(ev) = muda::MenuEvent::receiver().try_recv() {
+            match ev.id().as_ref() {
+                crate::menu::ID_OPEN => want_open = true,
+                crate::menu::ID_FONT_INC => want_zoom_in = true,
+                crate::menu::ID_FONT_DEC => want_zoom_out = true,
+                crate::menu::ID_FONT_RESET => want_zoom_reset = true,
+                crate::menu::ID_VIEW_CONTINUOUS => self.set_paged(false),
+                crate::menu::ID_VIEW_PAGED => self.set_paged(true),
+                crate::menu::ID_FIRST_PAGE => want_first = true,
+                crate::menu::ID_LAST_PAGE => want_last = true,
+                crate::menu::ID_HELP => {
+                    self.load(docdreamer::document::Document::from_text(WELCOME))
+                }
+                _ => {}
+            }
+        }
 
         // --- Act on intents ---
         if want_open {
@@ -163,38 +235,55 @@ impl eframe::App for DocDreamerApp {
         if want_prev {
             self.pager.prev();
         }
+        if want_first {
+            self.pager.first();
+        }
+        if want_last {
+            self.pager.last();
+        }
         if want_fullscreen {
             self.fullscreen = !self.fullscreen;
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
         }
         if want_zoom_in {
-            self.zoom = (self.zoom * ZOOM_STEP).min(ZOOM_MAX);
+            self.zoom = clamp_zoom(self.zoom * ZOOM_STEP);
             ctx.set_zoom_factor(self.zoom);
         }
         if want_zoom_out {
-            self.zoom = (self.zoom / ZOOM_STEP).max(ZOOM_MIN);
+            self.zoom = clamp_zoom(self.zoom / ZOOM_STEP);
             ctx.set_zoom_factor(self.zoom);
         }
         if want_zoom_reset {
             self.zoom = 1.0;
             ctx.set_zoom_factor(self.zoom);
         }
+        // Trackpad pinch: apply if non-trivial.
+        if (pinch - 1.0).abs() > f32::EPSILON {
+            self.zoom = clamp_zoom(self.zoom * pinch);
+            ctx.set_zoom_factor(self.zoom);
+        }
 
-        // --- Minimal status line: filename + page position ---
-        // egui 0.34: use show_inside(ui) instead of the deprecated show(ctx).
+        // Sync menu check/enabled state to current view mode (macOS only).
+        #[cfg(target_os = "macos")]
+        self.mac_menu.sync(self.view_mode == ViewMode::Paged);
+
+        // --- Minimal status line: filename + view position ---
         egui::Panel::top("status").show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(self.doc.title());
                 ui.separator();
-                ui.label(format!(
-                    "Page {}/{}",
-                    self.pager.current_index() + 1,
-                    self.pager.page_count()
-                ));
+                match self.view_mode {
+                    ViewMode::Paged => ui.label(format!(
+                        "Page {}/{}",
+                        self.pager.current_index() + 1,
+                        self.pager.page_count()
+                    )),
+                    ViewMode::Continuous => ui.label("Continuous"),
+                };
             });
         });
 
-        // --- Body: scrollable rendered Markdown for the current page ---
+        // --- Body: scrollable rendered Markdown ---
         egui::CentralPanel::default().show_inside(ui, |ui| {
             if let Some(err) = &self.error {
                 ui.colored_label(egui::Color32::RED, err);
@@ -203,23 +292,26 @@ impl eframe::App for DocDreamerApp {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    CommonMarkViewer::new().show(ui, &mut self.md_cache, self.pager.current_page());
+                    let body_src: std::borrow::Cow<str> = match self.view_mode {
+                        ViewMode::Continuous => {
+                            std::borrow::Cow::Owned(body_after_frontmatter(&self.doc.source))
+                        }
+                        ViewMode::Paged => std::borrow::Cow::Borrowed(self.pager.current_page()),
+                    };
+                    CommonMarkViewer::new().show(ui, &mut self.md_cache, &body_src);
                 });
         });
 
         // BlackMage DD-2026-004: neutralize disallowed link schemes before
         // eframe hands the URL to the OS opener. Only http / https / mailto pass;
         // javascript:, file:, data:, schemeless, etc. are dropped (fail closed).
-        //
-        // egui 0.34: open_url moved from PlatformOutput to OutputCommand::OpenUrl
-        // in the commands Vec. Filter in-place; fail closed on any unknown cmd shape.
         let blocked = ctx.output_mut(|o| {
             let mut blocked_url: Option<String> = None;
             o.commands.retain(|cmd| {
                 if let egui::OutputCommand::OpenUrl(open) = cmd {
                     if !links::is_allowed(&open.url) {
                         blocked_url = Some(open.url.clone());
-                        return false; // drop the command
+                        return false;
                     }
                 }
                 true
@@ -229,5 +321,27 @@ impl eframe::App for DocDreamerApp {
         if let Some(url) = blocked {
             self.error = Some(format!("Blocked link (scheme not allowed): {url}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_clamps_low() {
+        assert_eq!(clamp_zoom(0.1), ZOOM_MIN);
+    }
+    #[test]
+    fn zoom_clamps_high() {
+        assert_eq!(clamp_zoom(9.9), ZOOM_MAX);
+    }
+    #[test]
+    fn zoom_passes_mid() {
+        assert_eq!(clamp_zoom(1.0), 1.0);
+    }
+    #[test]
+    fn view_mode_default_is_continuous() {
+        assert_eq!(ViewMode::default(), ViewMode::Continuous);
     }
 }

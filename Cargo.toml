@@ -1,7 +1,7 @@
 # Doctor Dreamer's Mark Down Reader
 [package]
 name = "docdreamer"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.76"
 description = "Doctor Dreamer's Mark Down Reader — a bare-bones, lightweight Markdown reader for macOS."
@@ -35,6 +35,11 @@ egui = "0.34"
 egui_commonmark = { version = "0.23", default-features = false }
 rfd = "0.14"
 
+# Native macOS menu bar (NSMenu) via pure-Rust objc2 bindings — macOS only so
+# the Linux library build (CI) never pulls a GTK menu backend.
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = "0.15"
+
 # Test helpers — only compiled for `cfg(test)` / integration tests.
 [dev-dependencies]
 tempfile = "3"
@@ -43,11 +48,11 @@ tempfile = "3"
 [package.metadata.bundle]
 name = "Doctor Dreamer's Mark Down Reader"
 identifier = "tech.bellis.docdreamer"
-version = "0.2.0"
+version = "0.3.0"
 copyright = "© 2026 bellistech"
 category = "public.app-category.productivity"
 short_description = "A bare-bones, lightweight Markdown reader for macOS."
-long_description = "Doctor Dreamer's Mark Down Reader — open, scroll, page through Markdown files. Nine controls, nothing else."
+long_description = "Doctor Dreamer's Mark Down Reader — open, scroll, page through Markdown files. Native menu bar, continuous and paged view, trackpad pinch-to-zoom."
 
 # Register as a macOS .md / .markdown handler so Finder's "Open With" lists us
 # and double-click works when docdreamer is set as the default handler.
