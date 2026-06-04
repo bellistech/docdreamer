@@ -79,6 +79,24 @@ impl Paginator {
     pub fn goto(&mut self, index: usize) {
         self.current = index.min(self.pages.len().saturating_sub(1));
     }
+
+    /// Jump to the first page.
+    pub fn first(&mut self) {
+        self.current = 0;
+    }
+
+    /// Jump to the final page.
+    pub fn last(&mut self) {
+        self.current = self.pages.len().saturating_sub(1);
+    }
+}
+
+/// The document body with any leading YAML front-matter removed, page breaks
+/// left intact. Used by the Continuous (single-scroll) view.
+pub fn body_after_frontmatter(source: &str) -> String {
+    let all: Vec<&str> = source.lines().collect();
+    let start = frontmatter_end(&all);
+    all[start..].join("\n")
 }
 
 fn paginate(source: &str, lines_per_page: usize) -> Vec<String> {
@@ -399,5 +417,34 @@ mod tests {
         let p = Paginator::new(src, DEFAULT_LINES_PER_PAGE);
         assert_eq!(p.page_count(), 2);
         assert!(p.current_page().contains('🦀'));
+    }
+
+    // S3 — body_after_frontmatter: strips YAML, preserves in-body thematic breaks.
+    #[test]
+    fn body_after_frontmatter_strips_yaml_keeps_breaks() {
+        let src = "---\ntitle: T\n---\n# Body\n\n---\n\nmore";
+        let body = body_after_frontmatter(src);
+        assert!(!body.contains("title:"), "raw YAML must be gone");
+        assert!(body.contains("# Body") && body.contains("more"));
+        assert!(
+            body.contains("---"),
+            "in-body thematic break is preserved in continuous view"
+        );
+    }
+
+    #[test]
+    fn body_after_frontmatter_noop_without_frontmatter() {
+        assert_eq!(body_after_frontmatter("# Hi\n\nx"), "# Hi\n\nx");
+    }
+
+    // S3 — Paginator::first() / last() jumps.
+    #[test]
+    fn first_and_last_jumps() {
+        let mut p = Paginator::new("a\n\n---\n\nb\n\n---\n\nc", DEFAULT_LINES_PER_PAGE);
+        assert_eq!(p.page_count(), 3);
+        p.last();
+        assert_eq!(p.current_index(), 2);
+        p.first();
+        assert_eq!(p.current_index(), 0);
     }
 }

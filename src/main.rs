@@ -4,6 +4,9 @@
 //! open, close, minimize, maximize, full screen, scroll, next/previous page.
 //! Nothing else.
 
+#[cfg(target_os = "macos")]
+mod menu;
+
 mod app;
 
 use app::DocDreamerApp;
