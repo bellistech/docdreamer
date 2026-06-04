@@ -1,4 +1,4 @@
-//! The eframe application — window chrome + the seven bare-bones controls.
+//! The eframe application — window chrome + the nine bare-bones controls.
 //!
 //! Window controls (open/close/minimize/maximize/full screen) are native OS
 //! title-bar affordances; this module only wires the keyboard shortcuts and the
@@ -19,8 +19,11 @@ A bare-bones, lightweight Markdown reader.
 ## Controls
 
 - **\u{2318}O** \u{2014} open a file
+- **Drag & drop** a `.md` file onto the window
 - **\u{2192} / Page Down** \u{2014} next page
 - **\u{2190} / Page Up** \u{2014} previous page
+- **\u{2318}+** / **\u{2318}-** \u{2014} zoom in / out
+- **\u{2318}0** \u{2014} reset zoom
 - **F11** \u{2014} toggle full screen
 - Scroll within a page as usual
 - Use the native window buttons to close, minimize, and zoom
@@ -30,11 +33,17 @@ A bare-bones, lightweight Markdown reader.
 *Open a `.md` file to begin.*
 ";
 
+/// Zoom step factor. Each ⌘+ multiplies by this; ⌘- divides.
+const ZOOM_STEP: f32 = 1.1;
+const ZOOM_MIN: f32 = 0.5;
+const ZOOM_MAX: f32 = 4.0;
+
 pub struct DocDreamerApp {
     doc: Document,
     pager: Paginator,
     md_cache: CommonMarkCache,
     fullscreen: bool,
+    zoom: f32,
     error: Option<String>,
 }
 
@@ -45,6 +54,7 @@ impl DocDreamerApp {
             pager: Paginator::new("", DEFAULT_LINES_PER_PAGE),
             md_cache: CommonMarkCache::default(),
             fullscreen: false,
+            zoom: 1.0,
             error: None,
         };
 
@@ -91,6 +101,10 @@ impl eframe::App for DocDreamerApp {
         let mut want_next = false;
         let mut want_prev = false;
         let mut want_fullscreen = false;
+        let mut want_zoom_in = false;
+        let mut want_zoom_out = false;
+        let mut want_zoom_reset = false;
+        let mut dropped_path: Option<std::path::PathBuf> = None;
 
         ctx.input(|i| {
             if i.modifiers.command && i.key_pressed(egui::Key::O) {
@@ -105,11 +119,26 @@ impl eframe::App for DocDreamerApp {
             if i.key_pressed(egui::Key::F11) {
                 want_fullscreen = true;
             }
+            // Zoom: ⌘= (same physical key as ⌘+), ⌘-, ⌘0
+            if i.modifiers.command && i.key_pressed(egui::Key::Equals) {
+                want_zoom_in = true;
+            }
+            if i.modifiers.command && i.key_pressed(egui::Key::Minus) {
+                want_zoom_out = true;
+            }
+            if i.modifiers.command && i.key_pressed(egui::Key::Num0) {
+                want_zoom_reset = true;
+            }
+            // Drag-and-drop: take the first dropped file path, if any.
+            dropped_path = i.raw.dropped_files.first().and_then(|f| f.path.clone());
         });
 
         // --- Act on intents ---
         if want_open {
             self.open_dialog();
+        }
+        if let Some(path) = dropped_path {
+            self.open_path(path);
         }
         if want_next {
             self.pager.next();
@@ -120,6 +149,18 @@ impl eframe::App for DocDreamerApp {
         if want_fullscreen {
             self.fullscreen = !self.fullscreen;
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+        }
+        if want_zoom_in {
+            self.zoom = (self.zoom * ZOOM_STEP).min(ZOOM_MAX);
+            ctx.set_zoom_factor(self.zoom);
+        }
+        if want_zoom_out {
+            self.zoom = (self.zoom / ZOOM_STEP).max(ZOOM_MIN);
+            ctx.set_zoom_factor(self.zoom);
+        }
+        if want_zoom_reset {
+            self.zoom = 1.0;
+            ctx.set_zoom_factor(self.zoom);
         }
 
         // --- Minimal status line: filename + page position ---

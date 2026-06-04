@@ -1,5 +1,5 @@
 # Doctor Dreamer's Mark Down Reader — developer targets.
-.PHONY: run build release test fmt fmt-check clippy audit check bundle clean
+.PHONY: run build release test fmt fmt-check clippy audit check bundle third-party clean
 
 # Run in debug
 run:
@@ -39,6 +39,11 @@ check: fmt-check clippy test
 # Build a macOS .app bundle (needs: cargo install cargo-bundle)
 bundle:
 	cargo bundle --release
+
+# Regenerate THIRD_PARTY.json (Apache-2.0 §4 + MIT notice compliance).
+# Run after any Cargo.lock change. Needs: cargo install cargo-bundle-licenses
+third-party:
+	cargo bundle-licenses --format json --output THIRD_PARTY.json
 
 clean:
 	cargo clean

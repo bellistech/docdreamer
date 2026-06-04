@@ -87,13 +87,30 @@ impl Document {
     }
 }
 
-/// Strip C0 control characters (except `\n` and `\t`) — defends against NUL
-/// injection and terminal/escape-sequence smuggling in hostile files.
+/// Strip C0 control characters and Unicode bidi/format overrides from hostile input.
+///
+/// Two classes removed:
+///   1. C0 controls (except `\n` and `\t`) — NUL injection, escape smuggling.
+///   2. Bidi override codepoints (Trojan Source, CVE-2021-42574) — `U+202A–202E`,
+///      `U+2066–2069`, `U+200E/200F`. These are `Cf` (format) category so
+///      `char::is_control()` (which covers only `Cc`) misses them.
 fn sanitize(source: &str) -> String {
     source
         .chars()
-        .filter(|&c| c == '\n' || c == '\t' || !c.is_control())
+        .filter(|&c| !is_bidi_control(c) && (c == '\n' || c == '\t' || !c.is_control()))
         .collect()
+}
+
+/// Returns true for Unicode bidi and directional-format override characters.
+/// Stripping these prevents right-to-left override spoofing attacks.
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200E}'              // LEFT-TO-RIGHT MARK
+        | '\u{200F}'            // RIGHT-TO-LEFT MARK
+        | '\u{202A}'..='\u{202E}' // LRE, RLE, PDF, LRO, RLO
+        | '\u{2066}'..='\u{2069}' // LRI, RLI, FSI, PDI
+    )
 }
 
 #[cfg(test)]
@@ -162,6 +179,27 @@ mod tests {
             matches!(result, Err(DocError::Io(_))),
             "expected Io error, got {result:?}"
         );
+    }
+
+    // S2-1: Trojan-Source bidi override codepoints must not survive sanitize().
+    #[test]
+    fn bidi_overrides_are_stripped() {
+        // RLO (U+202E) — the classic Trojan-Source right-to-left override
+        let d = Document::from_text("safe\u{202E}EFAS");
+        assert!(!d.source.contains('\u{202E}'), "RLO survived sanitize");
+
+        // Full set: LRE LRO RLO RLE PDF, LRI RLI FSI PDI, LRM RLM
+        let trojans = "\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}\u{200E}\u{200F}";
+        let d = Document::from_text(trojans);
+        assert!(
+            d.source.is_empty(),
+            "bidi overrides survived: {:?}",
+            d.source
+        );
+
+        // Normal content must pass through intact
+        let d = Document::from_text("hello\nworld");
+        assert_eq!(d.source, "hello\nworld");
     }
 
     // Step 65-67: hostile bytes — invalid UTF-8 decoded lossily, never panics.
