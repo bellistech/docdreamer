@@ -63,11 +63,26 @@ pub enum ViewMode {
 pub struct DocDreamerApp {
     doc: Document,
     pager: Paginator,
+    /// Continuous-view body (front-matter stripped) — cached on load so it is
+    /// not reallocated every frame while scrolling (the body is invariant
+    /// between document loads).
+    continuous_body: String,
     md_cache: CommonMarkCache,
     fullscreen: bool,
     zoom: f32,
     error: Option<String>,
     view_mode: ViewMode,
+    /// Receiver for an in-flight async Open dialog. `Some` while the native
+    /// file panel is showing; the worker thread sends the chosen path (or
+    /// `None` if cancelled) and the UI loop drains it. Keeping the dialog off
+    /// the UI thread is what stops the window from freezing while it is open.
+    file_rx: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
+    /// Native menu events, forwarded by the muda event handler installed in
+    /// [`Self::new`]. We own the channel (instead of polling muda's global
+    /// one) because the handler must also wake the reactive event loop —
+    /// see `new()` for the full story.
+    #[cfg(target_os = "macos")]
+    menu_rx: std::sync::mpsc::Receiver<muda::MenuEvent>,
     #[cfg(target_os = "macos")]
     mac_menu: crate::menu::MacMenu,
 }
@@ -99,17 +114,42 @@ impl DocDreamerApp {
             cc.egui_ctx.set_fonts(fonts);
         }
 
+        // Route native menu events through our own channel AND wake the event
+        // loop the moment one fires. This app is reactive — egui only paints
+        // on window events — and a menu key-equivalent like ⌘O is consumed by
+        // the menu system (`performKeyEquivalent:`) before the window ever
+        // sees a keystroke. With muda's default global channel (polled once
+        // per frame in `ui()`), the Open event just sat there until some
+        // unrelated event (mouse move…) happened to trigger a repaint — the
+        // "File ▸ Open takes ~10 s" hang. The handler below runs on the main
+        // thread at click time; `request_repaint()` wakes winit immediately,
+        // so the event is drained on the very next frame.
+        #[cfg(target_os = "macos")]
+        let menu_rx = {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ctx = cc.egui_ctx.clone();
+            muda::MenuEvent::set_event_handler(Some(move |ev: muda::MenuEvent| {
+                let _ = tx.send(ev);
+                ctx.request_repaint();
+            }));
+            rx
+        };
+
         #[cfg(target_os = "macos")]
         let mac_menu = crate::menu::build();
 
         let mut app = Self {
             doc: Document::default(),
             pager: Paginator::new("", DEFAULT_LINES_PER_PAGE),
+            continuous_body: String::new(),
             md_cache: CommonMarkCache::default(),
             fullscreen: false,
             zoom: 1.0,
             error: None,
             view_mode: ViewMode::Continuous,
+            file_rx: None,
+            #[cfg(target_os = "macos")]
+            menu_rx,
             #[cfg(target_os = "macos")]
             mac_menu,
         };
@@ -131,6 +171,10 @@ impl DocDreamerApp {
 
     fn load(&mut self, doc: Document) {
         self.pager = Paginator::new(&doc.source, DEFAULT_LINES_PER_PAGE);
+        // Cache the continuous-view body once per load — it is otherwise
+        // recomputed (allocating a fresh String) on every repaint, which is
+        // pure waste while scrolling.
+        self.continuous_body = body_after_frontmatter(&doc.source);
         self.doc = doc;
         self.error = None;
     }
@@ -142,12 +186,76 @@ impl DocDreamerApp {
         }
     }
 
-    fn open_dialog(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Markdown", &["md", "markdown", "mdown", "mkd", "txt"])
-            .pick_file()
-        {
-            self.open_path(path);
+    /// Open the native file picker **without blocking the UI thread**.
+    ///
+    /// The synchronous `rfd::FileDialog::pick_file()` runs an `NSOpenPanel`
+    /// modally on the calling thread; called from inside the eframe update loop
+    /// that froze the window (and could stall for a second or more on the
+    /// panel's first cold start). Instead we drive rfd's *async* panel — which
+    /// presents as a non-blocking sheet via `beginSheetModalForWindow` — on a
+    /// detached worker thread and hand the result back over a channel. The UI
+    /// keeps painting the whole time.
+    fn open_dialog(&mut self, ctx: &egui::Context) {
+        // One panel at a time: if a pick is already in flight, ignore the
+        // request (the sheet is already on screen).
+        if self.file_rx.is_some() {
+            return;
+        }
+        // Start in the current document's folder (or $HOME). Without an
+        // explicit directory the panel opens on "Recents" — an iCloud-backed
+        // smart view that can take seconds to enumerate on a cold start. A
+        // plain local directory lists instantly, and opening a sibling file
+        // is the common case anyway.
+        let start_dir = self
+            .doc
+            .path
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .filter(|p| p.is_dir())
+            .map(std::path::Path::to_path_buf)
+            .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from));
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.file_rx = Some(rx);
+        let thread_ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let mut dialog = rfd::AsyncFileDialog::new()
+                .add_filter("Markdown", &["md", "markdown", "mdown", "mkd", "txt"]);
+            if let Some(dir) = start_dir {
+                dialog = dialog.set_directory(dir);
+            }
+            let picked =
+                pollster::block_on(dialog.pick_file()).map(|handle| handle.path().to_path_buf());
+            // Receiver gone (app closing) is fine — drop the result silently.
+            let _ = tx.send(picked);
+            // Wake the reactive event loop so the result is drained promptly.
+            thread_ctx.request_repaint();
+        });
+        // Nudge the loop once now: the worker presents the panel by dispatching
+        // to the main queue, and a pumping run loop drains that immediately
+        // instead of relying on the dispatch wake-up alone.
+        ctx.request_repaint();
+    }
+
+    /// Drain a completed async Open dialog, if any. Called once per frame.
+    fn poll_open_dialog(&mut self) {
+        let Some(rx) = &self.file_rx else { return };
+        match rx.try_recv() {
+            Ok(Some(path)) => {
+                self.file_rx = None;
+                self.open_path(path);
+            }
+            Ok(None) => {
+                // User cancelled the panel.
+                self.file_rx = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                // Still open — leave the receiver in place.
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                // Worker vanished without sending — clear so Open works again.
+                self.file_rx = None;
+            }
         }
     }
 
@@ -231,9 +339,12 @@ impl eframe::App for DocDreamerApp {
             dropped_path = i.raw.dropped_files.first().and_then(|f| f.path.clone());
         });
 
-        // Poll native menu events (macOS only) — merge into the same intent bools.
+        // Drain native menu events (macOS only) — merge into the same intent
+        // bools. Events arrive via the handler installed in `new()`, which has
+        // already woken the event loop, so this drain runs at most one frame
+        // after the click / key equivalent.
         #[cfg(target_os = "macos")]
-        while let Ok(ev) = muda::MenuEvent::receiver().try_recv() {
+        while let Ok(ev) = self.menu_rx.try_recv() {
             match ev.id().as_ref() {
                 crate::menu::ID_OPEN => want_open = true,
                 crate::menu::ID_COPY_SOURCE => ctx.copy_text(self.doc.source.clone()),
@@ -253,8 +364,10 @@ impl eframe::App for DocDreamerApp {
 
         // --- Act on intents ---
         if want_open {
-            self.open_dialog();
+            self.open_dialog(&ctx);
         }
+        // Drain a completed async Open dialog (non-blocking).
+        self.poll_open_dialog();
         if let Some(path) = dropped_path {
             self.open_path(path);
         }
@@ -321,13 +434,13 @@ impl eframe::App for DocDreamerApp {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    let body_src: std::borrow::Cow<str> = match self.view_mode {
-                        ViewMode::Continuous => {
-                            std::borrow::Cow::Owned(body_after_frontmatter(&self.doc.source))
-                        }
-                        ViewMode::Paged => std::borrow::Cow::Borrowed(self.pager.current_page()),
+                    // Borrow the pre-stripped body (Continuous) or the current
+                    // page (Paged) — no per-frame allocation either way.
+                    let body_src: &str = match self.view_mode {
+                        ViewMode::Continuous => &self.continuous_body,
+                        ViewMode::Paged => self.pager.current_page(),
                     };
-                    CommonMarkViewer::new().show(ui, &mut self.md_cache, &body_src);
+                    CommonMarkViewer::new().show(ui, &mut self.md_cache, body_src);
                 });
         });
 

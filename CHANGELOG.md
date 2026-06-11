@@ -10,6 +10,43 @@ may include breaking pagination behaviour changes if CommonMark correctness requ
 
 ## [Unreleased]
 
+### Fixed
+- **Menu actions (and ⌘O) fire instantly instead of after a multi-second
+  stall.** Root cause of the "File ▸ Open takes ~10 s" hang: the app is
+  reactive (egui repaints only on window events), but a menu key-equivalent
+  like ⌘O is consumed by the menu system before the window ever sees a
+  keystroke. The muda `MenuEvent` then sat in a global channel that was only
+  polled once per frame — i.e. until some unrelated event (a mouse move)
+  happened to trigger a repaint. A muda event handler now forwards menu events
+  into an app-owned channel **and calls `request_repaint()`**, so the loop
+  wakes and handles the event on the very next frame. This affected every
+  native menu item (Open, Copy Source, font size, view toggles, Help), all of
+  which are now immediate.
+- **Open… panel starts in the current document's folder** (or `$HOME`) instead
+  of the default "Recents" view — a smart folder that iCloud Drive can take
+  seconds to enumerate on a cold start. A local directory lists instantly, and
+  opening a sibling file is the common case anyway.
+- **Open… no longer freezes the window.** The native file picker was driven by
+  the synchronous `rfd::FileDialog::pick_file()`, which runs an `NSOpenPanel`
+  modally on the UI thread from inside the eframe update loop — the window
+  stopped repainting (and could beachball for a second on the panel's first
+  cold start) until a file was chosen. It now uses rfd's async picker, which
+  presents as a non-blocking sheet (`beginSheetModalForWindow`) driven on a
+  detached worker thread; the result returns over a channel and is drained on
+  the next frame. The window keeps painting while the panel is open. Only one
+  panel can be in flight at a time.
+
+### Performance
+- **Continuous view stops reallocating every frame.** The front-matter-stripped
+  body was rebuilt (`lines().collect()` + `join`) on every repaint — pure waste
+  while scrolling, since the body is invariant between document loads. It is now
+  computed once per load and cached, so the scroll hot path only borrows it.
+
+### Internal
+- `pollster` promoted to a direct dependency to drive the async dialog future.
+  It was already in the tree (rfd depends on it), so the build graph and
+  `THIRD_PARTY.json` are unchanged.
+
 ## [0.3.0] — 2026-06-04
 
 ### Added
