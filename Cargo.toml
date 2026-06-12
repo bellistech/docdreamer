@@ -43,6 +43,16 @@ pollster = "0.3"
 # the Linux library build (CI) never pulls a GTK menu backend.
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = "0.15"
+# Used only to pre-warm AppKit's out-of-process Open-panel XPC service at
+# startup (the first NSOpenPanel otherwise pays the service spawn on first ⌘O).
+# Already in the tree via rfd, so no new crate in the build graph.
+objc = "0.2"
+
+# objc 0.2's macros expand an ancient `cfg(feature = "cargo-clippy")` shim
+# into the calling crate; declare the value so unexpected_cfgs stays quiet
+# without blanket-allowing the lint.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }
 
 # Test helpers — only compiled for `cfg(test)` / integration tests.
 [dev-dependencies]

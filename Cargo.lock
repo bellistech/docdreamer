@@ -847,6 +847,7 @@ dependencies = [
  "egui",
  "egui_commonmark",
  "muda",
+ "objc",
  "pollster",
  "rfd",
  "tempfile",

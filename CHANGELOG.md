@@ -26,6 +26,14 @@ may include breaking pagination behaviour changes if CommonMark correctness requ
   of the default "Recents" view — a smart folder that iCloud Drive can take
   seconds to enumerate on a cold start. A local directory lists instantly, and
   opening a sibling file is the common case anyway.
+- **The first Open… is now as fast as every later one.** Since macOS 10.15 the
+  open panel is hosted out-of-process (`openAndSavePanelService` XPC); the
+  first panel of the app's lifetime paid for spawning that service and loading
+  its file-provider plug-ins, so the first ⌘O lagged while subsequent ones were
+  instant. The service is now pre-warmed at startup by creating (and retaining)
+  an `NSOpenPanel` before the first frame — verified: the service process now
+  appears at launch instead of on first use. Uses the `objc` crate already in
+  the tree via rfd; no new crates.
 - **Open… no longer freezes the window.** The native file picker was driven by
   the synchronous `rfd::FileDialog::pick_file()`, which runs an `NSOpenPanel`
   modally on the UI thread from inside the eframe update loop — the window

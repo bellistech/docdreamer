@@ -138,6 +138,11 @@ impl DocDreamerApp {
         #[cfg(target_os = "macos")]
         let mac_menu = crate::menu::build();
 
+        // Pre-warm the Open-panel XPC service so the *first* ⌘O is as fast
+        // as every later one.
+        #[cfg(target_os = "macos")]
+        Self::prewarm_open_panel();
+
         let mut app = Self {
             doc: Document::default(),
             pager: Paginator::new("", DEFAULT_LINES_PER_PAGE),
@@ -184,6 +189,33 @@ impl DocDreamerApp {
             Ok(doc) => self.load(doc),
             Err(e) => self.error = Some(format!("Could not open {}: {e}", path.display())),
         }
+    }
+
+    /// Spawn AppKit's out-of-process Open-panel service now so the *first*
+    /// ⌘O doesn't pay its cold start.
+    ///
+    /// Since macOS 10.15 every `NSOpenPanel` is hosted by a separate XPC
+    /// service process (`com.apple.appkit.xpc.openAndSavePanelService`);
+    /// spawning that process and loading its file-provider plug-ins is why
+    /// the first Open was multi-second while every later one was instant.
+    /// Creating — and deliberately leaking — one panel at startup forces the
+    /// spawn while the user is still reading the freshly opened document.
+    /// Must be called on the main thread (AppKit requirement); `new()` runs
+    /// there. The `unsafe` is two Objective-C messages to a system class,
+    /// null-checked, inside an autorelease pool — same pattern rfd itself
+    /// uses for these panels.
+    #[cfg(target_os = "macos")]
+    fn prewarm_open_panel() {
+        use objc::runtime::Object;
+        use objc::{class, msg_send, sel, sel_impl};
+        objc::rc::autoreleasepool(|| unsafe {
+            let panel: *mut Object = msg_send![class!(NSOpenPanel), openPanel];
+            if !panel.is_null() {
+                // Retain so the panel (and its service connection) outlives
+                // the pool — keeping the service warm is the entire point.
+                let _: *mut Object = msg_send![panel, retain];
+            }
+        });
     }
 
     /// Open the native file picker **without blocking the UI thread**.
