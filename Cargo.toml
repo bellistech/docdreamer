@@ -33,7 +33,7 @@ egui = "0.34"
 # and zero remote-image fetch surface (the `fetch` feature stays off). Text,
 # tables, tasklists, footnotes still render.
 egui_commonmark = { version = "0.23", default-features = false }
-rfd = "0.14"
+rfd = "0.17"
 # Drives rfd's AsyncFileDialog future on a worker thread so the native Open
 # panel never blocks the UI event loop. Already in the dependency tree (rfd
 # depends on it), so listing it directly adds no new crate to the build graph.
