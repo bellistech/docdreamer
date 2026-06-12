@@ -37,7 +37,7 @@ rfd = "0.14"
 # Drives rfd's AsyncFileDialog future on a worker thread so the native Open
 # panel never blocks the UI event loop. Already in the dependency tree (rfd
 # depends on it), so listing it directly adds no new crate to the build graph.
-pollster = "0.3"
+pollster = "0.4"
 
 # Native macOS menu bar (NSMenu) via pure-Rust objc2 bindings — macOS only so
 # the Linux library build (CI) never pulls a GTK menu backend.
