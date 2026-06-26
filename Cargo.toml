@@ -27,8 +27,8 @@ path = "src/main.rs"
 # share a version; egui_commonmark 0.23 targets egui ^0.34. eframe >= 0.28
 # (winit 0.30+, new objc2) is REQUIRED on recent macOS to avoid the winit-0.29
 # NSScreen Objective-C type-encoding panic ("expected 'q', found 'Q'").
-eframe = { version = "0.34", default-features = false, features = ["glow", "default_fonts", "accesskit", "persistence"] }
-egui = "0.34"
+eframe = { version = "0.35", default-features = false, features = ["glow", "default_fonts", "accesskit", "persistence"] }
+egui = "0.35"
 # default-features = false drops image loading (load-images) -> leaner binary
 # and zero remote-image fetch surface (the `fetch` feature stays off). Text,
 # tables, tasklists, footnotes still render.
